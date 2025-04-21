@@ -1,16 +1,19 @@
+"use client"
+
+import { useState, useEffect, use } from "react"
 import { CardContent } from "@/components/ui/card"
 import { Card } from "@/components/ui/card"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
-import { createServerClient } from "@/lib/supabase/server"
+import { supabase } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
-import { ShoppingCart, Heart, Share2 } from "lucide-react"
+import { ShoppingCart, Heart, Share2, Plus, Minus } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { notFound, useRouter } from "next/navigation"
+import { useCart } from "@/contexts/cart-context"
 import { ShareButton } from "@/components/share-button"
 
-export const revalidate = 3600 // Revalidate at most every hour
 
 interface ProductPageProps {
   params: {
@@ -18,81 +21,187 @@ interface ProductPageProps {
   }
 }
 
-async function getProduct(slug: string) {
-  const supabase = createServerClient()
-
-  const { data: product, error: productError } = await supabase
-    .from("products")
-    .select("id, name, slug, description, price, sale_price, category_id, stock_quantity")
-    .eq("slug", slug)
-    .single()
-
-  if (productError || !product) {
-    return null
+interface Product {
+  id: string
+  name: string
+  slug: string
+  description: string
+  price: number
+  sale_price: number | null
+  category_id: string
+  stock_quantity: number
+  category?: {
+    name: string
+    slug: string
   }
-
-  // Get category
-  const { data: category } = await supabase
-    .from("categories")
-    .select("name, slug")
-    .eq("id", product.category_id)
-    .single()
-
-  // Get images
-  const { data: images } = await supabase
-    .from("product_images")
-    .select("id, url, alt_text, is_primary, display_order")
-    .eq("product_id", product.id)
-    .order("is_primary", { ascending: false })
-    .order("display_order", { ascending: true })
-
-  return {
-    ...product,
-    category,
-    images: images || [],
-  }
+  images: {
+    id: string
+    url: string
+    alt_text: string
+    is_primary: boolean
+    display_order: number
+  }[]
 }
 
-async function getRelatedProducts(categoryId: string, productId: string) {
-  const supabase = createServerClient()
-
-  const { data: products, error } = await supabase
-    .from("products")
-    .select("id, name, slug, price, sale_price")
-    .eq("category_id", categoryId)
-    .neq("id", productId)
-    .limit(4)
-
-  if (error) {
-    console.error("Error fetching related products:", error)
-    return []
-  }
-
-  // Get images for each product
-  const productsWithImages = await Promise.all(
-    products.map(async (product) => {
-      const { data: images } = await supabase
-        .from("product_images")
-        .select("url, alt_text")
-        .eq("product_id", product.id)
-        .eq("is_primary", true)
-        .limit(1)
-
-      return { ...product, images: images || [] }
-    }),
-  )
-
-  return productsWithImages
+interface RelatedProduct {
+  id: string
+  name: string
+  slug: string
+  price: number
+  sale_price: number | null
+  images: {
+    url: string
+    alt_text: string
+  }[]
 }
 
-export default async function ProductPage({ params }: ProductPageProps) {
-  const product = await getProduct(params.slug)
+export default function ProductPage({ params }: ProductPageProps) {
+  const { slug } = use<{ slug: string }>(params)
+  const [product, setProduct] = useState<Product | null>(null)
+  const [relatedProducts, setRelatedProducts] = useState<RelatedProduct[]>([])
+  const [loading, setLoading] = useState(true)
+  const [quantity, setQuantity] = useState(1)
+  const [activeImage, setActiveImage] = useState<string | null>(null)
+  const { addItem } = useCart()
+  const router = useRouter()
+
+  useEffect(() => {
+    async function fetchProduct() {
+      try {
+        const { data: productData, error: productError } = await supabase
+          .from("products")
+          .select("id, name, slug, description, price, sale_price, category_id, stock_quantity")
+          .eq("slug", slug)
+          .single()
+
+        if (productError || !productData) {
+          notFound()
+          return
+        }
+
+        // Get category
+        const { data: categoryData } = await supabase
+          .from("categories")
+          .select("name, slug")
+          .eq("id", productData.category_id)
+          .single()
+
+        // Get images
+        const { data: imagesData } = await supabase
+          .from("product_images")
+          .select("id, url, alt_text, is_primary, display_order")
+          .eq("product_id", productData.id)
+          .order("is_primary", { ascending: false })
+          .order("display_order", { ascending: true })
+
+        const fullProduct = {
+          ...productData,
+          category: categoryData || undefined,
+          images: imagesData || [],
+        }
+
+        setProduct(fullProduct)
+
+        // Set active image to primary image
+        if (imagesData && imagesData.length > 0) {
+          const primaryImage = imagesData.find((img) => img.is_primary)
+          setActiveImage(primaryImage ? primaryImage.url : imagesData[0].url)
+        }
+
+        // Fetch related products
+        if (productData.category_id) {
+          const { data: relatedProductsData } = await supabase
+            .from("products")
+            .select("id, name, slug, price, sale_price")
+            .eq("category_id", productData.category_id)
+            .neq("id", productData.id)
+            .limit(4)
+
+          if (relatedProductsData) {
+            // Get images for each product
+            const productsWithImages = await Promise.all(
+              relatedProductsData.map(async (product) => {
+                const { data: images } = await supabase
+                  .from("product_images")
+                  .select("url, alt_text")
+                  .eq("product_id", product.id)
+                  .eq("is_primary", true)
+                  .limit(1)
+
+                return { ...product, images: images || [] }
+              }),
+            )
+
+            setRelatedProducts(productsWithImages)
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching product:", error)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchProduct()
+  }, [slug])
+
+  const handleQuantityChange = (amount: number) => {
+    const newQuantity = quantity + amount
+    if (newQuantity >= 1 && (!product || newQuantity <= product.stock_quantity)) {
+      setQuantity(newQuantity)
+    }
+  }
+
+  const handleAddToCart = () => {
+    if (!product) return
+
+    addItem({
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      sale_price: product.sale_price,
+      quantity: quantity,
+      image: product.images[0]?.url || "/placeholder.svg",
+      slug: product.slug,
+      stock_quantity: product.stock_quantity,
+    })
+  }
+
+  if (loading) {
+    return (
+      <main className="min-h-screen">
+        <Navbar />
+        <div className="pt-24 pb-16">
+          <div className="container mx-auto px-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+              <div className="animate-pulse">
+                <div className="aspect-square bg-muted rounded-lg mb-4"></div>
+                <div className="grid grid-cols-4 gap-2">
+                  {[...Array(4)].map((_, i) => (
+                    <div key={i} className="aspect-square bg-muted rounded-lg"></div>
+                  ))}
+                </div>
+              </div>
+              <div className="animate-pulse">
+                <div className="h-8 bg-muted rounded-md w-3/4 mb-4"></div>
+                <div className="h-6 bg-muted rounded-md w-1/4 mb-6"></div>
+                <div className="h-4 bg-muted rounded-md w-full mb-2"></div>
+                <div className="h-4 bg-muted rounded-md w-full mb-2"></div>
+                <div className="h-4 bg-muted rounded-md w-3/4 mb-6"></div>
+                <div className="h-10 bg-muted rounded-md w-full mb-4"></div>
+                <div className="h-10 bg-muted rounded-md w-full"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <Footer />
+      </main>
+    )
+  }
 
   if (!product) {
-    notFound()
+    return notFound()
   }
-
-  const relatedProducts = await getRelatedProducts(product.category_id, product.id)
 
   return (
     <main className="min-h-screen">
@@ -126,13 +235,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
             {/* Product Images */}
             <div>
               <div className="relative h-[400px] md:h-[500px] w-full bg-muted rounded-lg overflow-hidden mb-4">
-                {product.images && product.images[0] ? (
-                  <Image
-                    src={product.images[0].url || "/placeholder.svg"}
-                    alt={product.images[0].alt_text || product.name}
-                    fill
-                    className="object-contain"
-                  />
+                {activeImage ? (
+                  <Image src={activeImage || "/placeholder.svg"} alt={product.name} fill className="object-contain" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-muted">
                     <span className="text-muted-foreground">No image</span>
@@ -143,7 +247,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
               {product.images && product.images.length > 1 && (
                 <div className="grid grid-cols-4 gap-2">
                   {product.images.slice(0, 4).map((image) => (
-                    <div key={image.id} className="relative h-24 bg-muted rounded-md overflow-hidden">
+                    <div
+                      key={image.id}
+                      className={`relative h-24 bg-muted rounded-md overflow-hidden cursor-pointer border-2 ${
+                        activeImage === image.url ? "border-primary" : "border-transparent"
+                      }`}
+                      onClick={() => setActiveImage(image.url)}
+                    >
                       <Image
                         src={image.url || "/placeholder.svg"}
                         alt={image.alt_text || product.name}
@@ -201,18 +311,29 @@ export default async function ProductPage({ params }: ProductPageProps) {
               <div className="mb-8">
                 <div className="flex items-center gap-4 mb-4">
                   <div className="flex items-center border rounded-md">
-                    <button className="px-3 py-2 text-lg border-r">-</button>
-                    <input
-                      type="number"
-                      min="1"
-                      max={product.stock_quantity}
-                      defaultValue="1"
-                      className="w-16 px-3 py-2 text-center bg-transparent focus:outline-none"
-                    />
-                    <button className="px-3 py-2 text-lg border-l">+</button>
+                    <button
+                      className="px-3 py-2 text-lg border-r disabled:opacity-50"
+                      onClick={() => handleQuantityChange(-1)}
+                      disabled={quantity <= 1}
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <span className="w-16 px-3 py-2 text-center">{quantity}</span>
+                    <button
+                      className="px-3 py-2 text-lg border-l disabled:opacity-50"
+                      onClick={() => handleQuantityChange(1)}
+                      disabled={quantity >= product.stock_quantity}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
                   </div>
 
-                  <Button size="lg" className="flex-1 rounded-full">
+                  <Button
+                    size="lg"
+                    className="flex-1 rounded-full"
+                    onClick={handleAddToCart}
+                    disabled={product.stock_quantity <= 0}
+                  >
                     <ShoppingCart className="h-5 w-5 mr-2" />
                     Add to Cart
                   </Button>
