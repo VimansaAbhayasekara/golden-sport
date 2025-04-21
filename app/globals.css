@@ -136,3 +136,16 @@
 .perspective-1000 {
   perspective: 1000px;
 }
+
+.image-zoom-container {
+  position: relative;
+  overflow: hidden;
+}
+
+.image-zoom {
+  transition: transform 0.3s ease;
+}
+
+.image-zoom:hover {
+  transform: scale(1.5);
+}

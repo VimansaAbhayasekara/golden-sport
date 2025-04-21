@@ -13,6 +13,7 @@ import Link from "next/link"
 import { notFound, useRouter } from "next/navigation"
 import { useCart } from "@/contexts/cart-context"
 import { ShareButton } from "@/components/share-button"
+import { ZoomIn } from "lucide-react";
 
 
 interface ProductPageProps {
@@ -234,15 +235,26 @@ export default function ProductPage({ params }: ProductPageProps) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-16">
             {/* Product Images */}
             <div>
-              <div className="relative h-[400px] md:h-[500px] w-full bg-muted rounded-lg overflow-hidden mb-4">
-                {activeImage ? (
-                  <Image src={activeImage || "/placeholder.svg"} alt={product.name} fill className="object-contain" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-muted">
-                    <span className="text-muted-foreground">No image</span>
-                  </div>
-                )}
+            <div className="image-zoom-container group h-[400px] md:h-[500px] w-full bg-muted rounded-lg overflow-hidden mb-4 relative">
+              {activeImage ? (
+                <Image 
+                  src={activeImage || "/placeholder.svg"} 
+                  alt={product.name} 
+                  fill 
+                  className="image-zoom object-contain"
+                  style={{
+                    transformOrigin: 'center center',
+                  }}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-muted">
+                  <span className="text-muted-foreground">No image</span>
+                </div>
+              )}
+              <div className="absolute bottom-4 right-4 bg-background/80 p-2 rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
+                <ZoomIn className="h-5 w-5 text-foreground" />
               </div>
+            </div>
 
               {product.images && product.images.length > 1 && (
                 <div className="grid grid-cols-4 gap-2">
