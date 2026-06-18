@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Facebook, Instagram, Twitter } from "lucide-react"
+import { Facebook, Instagram, Shield, Twitter } from "lucide-react"
 
 export function Footer() {
   return (
@@ -68,6 +68,15 @@ export function Footer() {
               <li>
                 <Link href="/press" className="text-muted-foreground hover:text-primary text-sm">
                   Press
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/admin/login"
+                  className="text-muted-foreground hover:text-primary text-sm flex items-center"
+                >
+                  <Shield className="h-3 w-3 mr-1" />
+                  Admin
                 </Link>
               </li>
             </ul>
